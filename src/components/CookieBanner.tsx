@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 interface CookieBannerProps {
   onOpenPrivacy: () => void;
@@ -6,32 +6,66 @@ interface CookieBannerProps {
 
 const STORAGE_KEY = 'kraft09_cookie_ok_v1';
 
+function readCookieAccepted(): boolean {
+  try {
+    return window.localStorage.getItem(STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 export function CookieBanner({ onOpenPrivacy }: CookieBannerProps) {
+  const [accepted, setAccepted] = useState<boolean>(() => readCookieAccepted());
   const [visible, setVisible] = useState(false);
+  const dismissedRef = useRef<boolean>(accepted);
+  const scrollHandlerRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    try {
-      if (window.localStorage.getItem(STORAGE_KEY) === '1') return;
-    } catch {
-      // Storage unavailable; continue with scroll reveal
+    if (accepted || dismissedRef.current || readCookieAccepted()) {
+      dismissedRef.current = true;
+      setVisible(false);
+      return;
     }
 
     const onScroll = () => {
+      if (dismissedRef.current || accepted || readCookieAccepted()) {
+        dismissedRef.current = true;
+        setVisible(false);
+        window.removeEventListener('scroll', onScroll);
+        scrollHandlerRef.current = null;
+        return;
+      }
       setVisible(window.scrollY > 180);
     };
 
+    scrollHandlerRef.current = onScroll;
     window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, []);
+    onScroll();
 
-  if (!visible) return null;
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (scrollHandlerRef.current === onScroll) {
+        scrollHandlerRef.current = null;
+      }
+    };
+  }, [accepted]);
+
+  if (accepted || !visible) return null;
 
   const handleAccept = () => {
+    dismissedRef.current = true;
+    setAccepted(true);
     setVisible(false);
+
+    if (scrollHandlerRef.current) {
+      window.removeEventListener('scroll', scrollHandlerRef.current);
+      scrollHandlerRef.current = null;
+    }
+
     try {
       window.localStorage.setItem(STORAGE_KEY, '1');
     } catch {
-      // Ignore storage write error
+      // Ignore storage write restriction
     }
   };
 

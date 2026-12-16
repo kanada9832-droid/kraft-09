@@ -30,7 +30,7 @@ export function createGaugeController(): GaugeCanvasController {
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
+  texture.anisotropy = 2;
   texture.generateMipmaps = true;
 
   let lastDrawn = -1;
@@ -187,7 +187,7 @@ export function createOledController(): OledCanvasController {
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
+  texture.anisotropy = 2;
 
   let lastKey = '';
 
@@ -297,11 +297,11 @@ export function createEngravingController(): EngravingCanvasController {
 
   const colorMap = new THREE.CanvasTexture(colorCanvas);
   colorMap.colorSpace = THREE.SRGBColorSpace;
-  colorMap.anisotropy = 4;
+  colorMap.anisotropy = 2;
 
   const bumpMap = new THREE.CanvasTexture(bumpCanvas);
   bumpMap.colorSpace = THREE.NoColorSpace;
-  bumpMap.anisotropy = 4;
+  bumpMap.anisotropy = 2;
 
   const paletteMap: Record<
     HardwareFinishId,

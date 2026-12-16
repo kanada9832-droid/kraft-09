@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Eye,
@@ -135,7 +135,40 @@ export function HeroConfigurator({
     phase: 'idle',
   });
 
+  const [isViewportVisible, setIsViewportVisible] = useState(true);
+  const [isTabVisible, setIsTabVisible] = useState(
+    () => (typeof document === 'undefined' ? true : !document.hidden),
+  );
+
+  const sectionRef = useRef<HTMLElement | null>(null);
   const overlayPortalRef = useRef<HTMLDivElement | null>(null);
+
+  // Pause 3D rendering completely when #configurator scrolls out of viewport or tab is hidden
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry) {
+          setIsViewportVisible(entry.isIntersecting);
+        }
+      },
+      { threshold: 0.01 },
+    );
+    observer.observe(el);
+
+    const onVisibility = () => setIsTabVisible(!document.hidden);
+    document.addEventListener('visibilitychange', onVisibility);
+
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
+
+  const isSceneActive = isViewportVisible && isTabVisible;
 
   const selectedPin = useMemo(
     () => ENGINEERING_PINS.find((p) => p.id === selectedPinId) ?? null,
@@ -183,6 +216,7 @@ export function HeroConfigurator({
 
   return (
     <section
+      ref={sectionRef}
       id="configurator"
       aria-label="Интерактивный 3D-конфигуратор KRAFT 09"
       className="border-b border-border bg-background lg:h-[calc(100dvh-52px)] lg:min-h-[670px] lg:max-h-[860px]"
@@ -203,6 +237,7 @@ export function HeroConfigurator({
                   zoomStep={zoomStep}
                   resetSignal={resetSignal}
                   isBrewing={isBrewing}
+                  isVisible={isSceneActive}
                   reducedMotion={reducedMotion}
                   selectedPinId={selectedPinId}
                   onSelectPin={setSelectedPinId}

@@ -100,7 +100,14 @@ export default function App() {
         gsap.fromTo(
           mainRef.current,
           { opacity: 0.94, y: 8 },
-          { opacity: 1, y: 0, duration: 0.45, ease: 'power3.out', clearProps: 'transform,opacity' },
+          {
+            opacity: 1,
+            y: 0,
+            duration: 0.45,
+            ease: 'power3.out',
+            clearProps: 'transform,opacity',
+            onComplete: () => gsap.ticker.sleep(),
+          },
         );
       },
       mainRef,

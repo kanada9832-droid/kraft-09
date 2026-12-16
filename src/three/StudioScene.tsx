@@ -12,6 +12,7 @@ interface StudioSceneProps {
   zoomStep: number;
   resetSignal: number;
   isBrewing: boolean;
+  isVisible: boolean;
   reducedMotion: boolean;
   selectedPinId: string | null;
   onSelectPin: (pinId: string | null) => void;
@@ -36,9 +37,10 @@ const CAMERA_PRESETS: Record<
     pos: [0.028, 0.38, 0.425],
     target: [0.022, 0.292, 0.142],
   },
+  // Framed cleanly so OLED & gauge sit >100px below top HUD and polarAngle (1.43 rad) stays inside OrbitControls bounds
   engraving: {
-    pos: [0.105, 0.252, 0.385],
-    target: [0.072, 0.234, 0.162],
+    pos: [0.11, 0.285, 0.44],
+    target: [0.068, 0.246, 0.162],
   },
 };
 
@@ -46,20 +48,23 @@ function CameraRig({
   preset,
   zoomStep,
   resetSignal,
+  isVisible,
   reducedMotion,
 }: {
   preset: CameraPresetId;
   zoomStep: number;
   resetSignal: number;
+  isVisible: boolean;
   reducedMotion: boolean;
 }) {
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
-  const { camera, size } = useThree();
+  const { camera, size, invalidate } = useThree();
   const isCompact = size.width < 640;
 
   const desiredPos = useRef(new THREE.Vector3(...CAMERA_PRESETS.overview.pos));
   const desiredTarget = useRef(new THREE.Vector3(...CAMERA_PRESETS.overview.target));
   const transitionActiveRef = useRef(false);
+  const hasInitializedRef = useRef(false);
   const offsetVec = useRef(new THREE.Vector3());
 
   useEffect(() => {
@@ -67,7 +72,6 @@ function CameraRig({
     desiredTarget.current.set(...p.target);
     desiredPos.current.set(...p.pos);
 
-    // Pull back gracefully on narrow portrait viewports + apply discrete +/- zoom buttons
     const responsiveFactor = isCompact ? (preset === 'exploded' ? 1.24 : 1.18) : 1.0;
     const zoomFactor = Math.pow(0.86, zoomStep) * responsiveFactor;
     if (zoomFactor !== 1) {
@@ -77,7 +81,8 @@ function CameraRig({
       desiredPos.current.copy(desiredTarget.current).add(offsetVec.current);
     }
 
-    if (reducedMotion) {
+    if (reducedMotion || !hasInitializedRef.current) {
+      hasInitializedRef.current = true;
       camera.position.copy(desiredPos.current);
       if (controlsRef.current) {
         controlsRef.current.target.copy(desiredTarget.current);
@@ -87,10 +92,22 @@ function CameraRig({
     } else {
       transitionActiveRef.current = true;
     }
-  }, [preset, zoomStep, resetSignal, reducedMotion, camera, isCompact]);
 
-  useFrame((_, rawDelta) => {
-    if (!transitionActiveRef.current || !controlsRef.current) return;
+    if (isVisible) {
+      invalidate();
+    }
+  }, [preset, zoomStep, resetSignal, reducedMotion, camera, isCompact, isVisible, invalidate]);
+
+  // Trigger a clean single redraw when viewport re-enters view
+  useEffect(() => {
+    if (isVisible) {
+      invalidate();
+    }
+  }, [isVisible, invalidate]);
+
+  useFrame((state, rawDelta) => {
+    if (!isVisible || !transitionActiveRef.current || !controlsRef.current) return;
+
     const delta = Math.min(rawDelta, 0.05);
     const speed = 7.5;
 
@@ -105,11 +122,16 @@ function CameraRig({
 
     controlsRef.current.update();
 
-    if (
-      camera.position.distanceToSquared(desiredPos.current) < 1e-6 &&
-      t.distanceToSquared(desiredTarget.current) < 1e-6
-    ) {
+    const posDone = camera.position.distanceTo(desiredPos.current) <= 0.001;
+    const targetDone = t.distanceTo(desiredTarget.current) <= 0.001;
+
+    if (posDone && targetDone) {
+      camera.position.copy(desiredPos.current);
+      t.copy(desiredTarget.current);
+      controlsRef.current.update();
       transitionActiveRef.current = false;
+    } else {
+      state.invalidate();
     }
   });
 
@@ -117,17 +139,24 @@ function CameraRig({
     <OrbitControls
       ref={controlsRef}
       makeDefault
+      enabled={isVisible}
+      target={CAMERA_PRESETS.overview.target}
       enableDamping
       dampingFactor={0.08}
       enableZoom={false}
       enablePan={false}
-      minDistance={0.22}
-      maxDistance={1.15}
+      minDistance={0.16}
+      maxDistance={1.25}
       minPolarAngle={0.28}
       maxPolarAngle={Math.PI / 2 - 0.04}
       rotateSpeed={0.72}
       onStart={() => {
         transitionActiveRef.current = false;
+      }}
+      onChange={() => {
+        if (isVisible) {
+          invalidate();
+        }
       }}
     />
   );
@@ -142,7 +171,7 @@ function StudioLighting() {
         intensity={1.75}
         color="#FFFBF5"
         castShadow
-        shadow-mapSize={[1024, 1024]}
+        shadow-mapSize={[512, 512]}
         shadow-camera-left={-0.55}
         shadow-camera-right={0.55}
         shadow-camera-top={0.65}
@@ -155,7 +184,7 @@ function StudioLighting() {
       <directionalLight position={[-1.6, 1.1, 0.9]} intensity={0.65} color="#EAF0F8" />
       <directionalLight position={[0.4, 1.3, -1.8]} intensity={0.85} color="#FFF3E4" />
 
-      {/* Procedural studio cyclorama softboxes — zero external HDRI CDN requests */}
+      {/* Procedural studio cyclorama softboxes — baked once (frames=1), zero external HDRI */}
       <Environment resolution={256} frames={1}>
         <Lightformer
           form="rect"
@@ -199,7 +228,7 @@ function StudioLighting() {
         />
       </Environment>
 
-      {/* Subtle real-time shadow receiver plane + baked studio contact shadow */}
+      {/* Floor shadow catcher + baked studio contact shadow (frames=1) */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.0004, 0]} receiveShadow>
         <planeGeometry args={[4, 4]} />
         <shadowMaterial transparent opacity={0.14} color="#1C1915" />
@@ -224,6 +253,7 @@ export function StudioScene({
   zoomStep,
   resetSignal,
   isBrewing,
+  isVisible,
   reducedMotion,
   selectedPinId,
   onSelectPin,
@@ -233,14 +263,20 @@ export function StudioScene({
 }: StudioSceneProps) {
   return (
     <Canvas
+      frameloop="demand"
       shadows="percentage"
-      dpr={[1, 1.5]}
+      dpr={[1, 1.25]}
       camera={{ position: CAMERA_PRESETS.overview.pos, fov: 36, near: 0.05, far: 25 }}
       gl={{
         antialias: true,
-        powerPreference: 'high-performance',
+        powerPreference: 'default',
         toneMapping: THREE.ACESFilmicToneMapping,
         toneMappingExposure: 1.04,
+      }}
+      onCreated={({ gl, invalidate }) => {
+        gl.shadowMap.autoUpdate = false;
+        gl.shadowMap.needsUpdate = true;
+        invalidate();
       }}
       onPointerMissed={() => onSelectPin(null)}
       className="h-full w-full block"
@@ -251,6 +287,7 @@ export function StudioScene({
           config={config}
           isExploded={preset === 'exploded'}
           isBrewing={isBrewing}
+          isVisible={isVisible}
           reducedMotion={reducedMotion}
           selectedPinId={selectedPinId}
           onSelectPin={onSelectPin}
@@ -263,6 +300,7 @@ export function StudioScene({
         preset={preset}
         zoomStep={zoomStep}
         resetSignal={resetSignal}
+        isVisible={isVisible}
         reducedMotion={reducedMotion}
       />
     </Canvas>

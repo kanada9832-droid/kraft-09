@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import { Html, useGLTF } from '@react-three/drei';
 import { ENGINEERING_PINS } from '@/data/defaults';
 import {
@@ -26,6 +26,7 @@ interface KraftMachineModelProps {
   config: MachineConfigState;
   isExploded: boolean;
   isBrewing: boolean;
+  isVisible: boolean;
   reducedMotion: boolean;
   selectedPinId: string | null;
   onSelectPin: (pinId: string | null) => void;
@@ -36,6 +37,21 @@ interface KraftMachineModelProps {
 
 const MODEL_URL = `${import.meta.env.BASE_URL}models/kraft-09.glb`;
 
+// Only major exterior structural silhouette parts cast/receive shadow maps
+const SHADOW_MESHES = new Set([
+  'chassis_body',
+  'side_panel_left',
+  'side_panel_right',
+  'cup_warmer_top',
+  'grouphead_bell',
+  'portafilter_metal',
+  'portafilter_handle',
+  'steam_wand_metal',
+  'drip_tray_body',
+  'drip_tray_grate',
+  'cup_body',
+]);
+
 // Exploded-view offset vectors in Three.js Y-up coordinates (meters)
 const EXPLODE_OFFSETS: Record<string, [number, number, number]> = {
   side_panel_left: [-0.145, 0.0, 0.0],
@@ -43,7 +59,7 @@ const EXPLODE_OFFSETS: Record<string, [number, number, number]> = {
   cup_warmer_top: [0.0, 0.135, 0.0],
   chassis_shell: [0.0, 0.015, -0.015],
   boiler_pid: [0.02, 0.085, -0.04],
-  rotary_pump: [0.015, -0.025, -0.105],
+  rotary_pump: [0.07, -0.008, -0.07],
   grouphead_e61: [0.0, -0.012, 0.038],
   portafilter: [0.0, -0.055, 0.095],
   steam_wand: [-0.048, 0.0, 0.04],
@@ -115,6 +131,7 @@ export function KraftMachineModel({
   config,
   isExploded,
   isBrewing,
+  isVisible,
   reducedMotion,
   selectedPinId,
   onSelectPin,
@@ -123,14 +140,18 @@ export function KraftMachineModel({
   overlayPortalRef,
 }: KraftMachineModelProps) {
   const gltf = useGLTF(MODEL_URL);
+  const { gl, invalidate } = useThree();
+  const isVisibleRef = useRef(isVisible);
+  isVisibleRef.current = isVisible;
 
-  // Clone scene graph & geometry for display surfaces so we own mutations cleanly
+  // Clone scene graph & assign selective shadow flags (large exterior meshes only)
   const modelRoot = useMemo(() => {
     const cloned = gltf.scene.clone(true);
     cloned.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
-        obj.castShadow = true;
-        obj.receiveShadow = true;
+        const castsShadows = SHADOW_MESHES.has(obj.name);
+        obj.castShadow = castsShadows;
+        obj.receiveShadow = castsShadows;
 
         if (obj.name === 'gauge_face') {
           obj.geometry = obj.geometry.clone();
@@ -147,7 +168,7 @@ export function KraftMachineModel({
     return cloned;
   }, [gltf.scene]);
 
-  // Procedural PBR texture sets & dynamic displays (created once, explicitly disposed on unmount)
+  // Procedural PBR texture sets & lighter shaders (MeshStandardMaterial for matte/metal, Physical only for ceramic & carbon)
   const resources = useMemo(() => {
     const brushedMetal = createBrushedMetalTextures();
     const matteGrain = createMatteMicroGrainTextures(204);
@@ -160,27 +181,22 @@ export function KraftMachineModel({
     const oled = createOledController();
     const engraving = createEngravingController();
 
-    // Pre-built shared PBR material instances (zero per-switch shader stalls!)
-    const bodyMaterials: Record<BodyFinishId, THREE.MeshPhysicalMaterial> = {
-      brushed_alu: new THREE.MeshPhysicalMaterial({
+    const bodyMaterials: Record<BodyFinishId, THREE.MeshStandardMaterial> = {
+      brushed_alu: new THREE.MeshStandardMaterial({
         color: '#D4D2CC',
         metalness: 0.88,
-        roughness: 0.34,
+        roughness: 0.30,
         roughnessMap: brushedMetal.roughnessMap,
         bumpMap: brushedMetal.bumpMap,
         bumpScale: 0.0008,
-        clearcoat: 0.15,
-        clearcoatRoughness: 0.35,
       }),
-      matte_graphite: new THREE.MeshPhysicalMaterial({
+      matte_graphite: new THREE.MeshStandardMaterial({
         color: '#2B2C2F',
-        metalness: 0.25,
+        metalness: 0.24,
         roughness: 0.68,
         roughnessMap: matteGrain.roughnessMap,
         bumpMap: matteGrain.bumpMap,
         bumpScale: 0.0012,
-        clearcoat: 0.08,
-        clearcoatRoughness: 0.6,
       }),
       ceramic_ivory: new THREE.MeshPhysicalMaterial({
         color: '#EAE4D8',
@@ -194,17 +210,15 @@ export function KraftMachineModel({
       }),
     };
 
-    const sideMaterials: Record<SidePanelId, THREE.MeshPhysicalMaterial> = {
-      american_walnut: new THREE.MeshPhysicalMaterial({
+    const sideMaterials: Record<SidePanelId, THREE.MeshStandardMaterial> = {
+      american_walnut: new THREE.MeshStandardMaterial({
         color: '#FFFFFF',
         map: walnut.colorMap,
         metalness: 0.0,
-        roughness: 0.56,
+        roughness: 0.52,
         roughnessMap: walnut.roughnessMap,
         bumpMap: walnut.bumpMap,
         bumpScale: 0.0016,
-        clearcoat: 0.18,
-        clearcoatRoughness: 0.42,
       }),
       forged_carbon: new THREE.MeshPhysicalMaterial({
         color: '#FFFFFF',
@@ -217,31 +231,27 @@ export function KraftMachineModel({
         clearcoat: 0.65,
         clearcoatRoughness: 0.18,
       }),
-      thermo_ash: new THREE.MeshPhysicalMaterial({
+      thermo_ash: new THREE.MeshStandardMaterial({
         color: '#FFFFFF',
         map: ash.colorMap,
         metalness: 0.0,
-        roughness: 0.58,
+        roughness: 0.54,
         roughnessMap: ash.roughnessMap,
         bumpMap: ash.bumpMap,
         bumpScale: 0.0015,
-        clearcoat: 0.14,
-        clearcoatRoughness: 0.46,
       }),
     };
 
-    const hardwareMaterials: Record<HardwareFinishId, THREE.MeshPhysicalMaterial> = {
-      matte_brass: new THREE.MeshPhysicalMaterial({
+    const hardwareMaterials: Record<HardwareFinishId, THREE.MeshStandardMaterial> = {
+      matte_brass: new THREE.MeshStandardMaterial({
         color: '#C7A967',
         metalness: 0.92,
-        roughness: 0.28,
+        roughness: 0.27,
         roughnessMap: brushedMetal.roughnessMap,
         bumpMap: brushedMetal.bumpMap,
         bumpScale: 0.0005,
-        clearcoat: 0.1,
-        clearcoatRoughness: 0.35,
       }),
-      stainless_steel: new THREE.MeshPhysicalMaterial({
+      stainless_steel: new THREE.MeshStandardMaterial({
         color: '#D5D8DC',
         metalness: 0.95,
         roughness: 0.22,
@@ -249,15 +259,13 @@ export function KraftMachineModel({
         bumpMap: brushedMetal.bumpMap,
         bumpScale: 0.0005,
       }),
-      black_titanium: new THREE.MeshPhysicalMaterial({
+      black_titanium: new THREE.MeshStandardMaterial({
         color: '#222428',
         metalness: 0.86,
-        roughness: 0.30,
+        roughness: 0.28,
         roughnessMap: brushedMetal.roughnessMap,
         bumpMap: brushedMetal.bumpMap,
         bumpScale: 0.0006,
-        clearcoat: 0.22,
-        clearcoatRoughness: 0.28,
       }),
     };
 
@@ -279,12 +287,10 @@ export function KraftMachineModel({
         clearcoat: 0.45,
         clearcoatRoughness: 0.18,
       }),
-      crema: new THREE.MeshPhysicalMaterial({
+      crema: new THREE.MeshStandardMaterial({
         color: '#6E3915',
         metalness: 0.05,
-        roughness: 0.18,
-        clearcoat: 0.55,
-        clearcoatRoughness: 0.16,
+        roughness: 0.2,
       }),
       copperBoiler: new THREE.MeshStandardMaterial({
         color: '#C46C43',
@@ -337,14 +343,12 @@ export function KraftMachineModel({
         metalness: 0.85,
         roughness: 0.28,
       }),
-      espressoStream: new THREE.MeshPhysicalMaterial({
+      espressoStream: new THREE.MeshStandardMaterial({
         color: '#5C2C0E',
         emissive: new THREE.Color('#2B1205'),
         emissiveIntensity: 0.25,
         metalness: 0.05,
-        roughness: 0.12,
-        clearcoat: 0.8,
-        clearcoatRoughness: 0.1,
+        roughness: 0.14,
         transparent: true,
         opacity: 0.92,
       }),
@@ -374,7 +378,6 @@ export function KraftMachineModel({
       Object.values(resources.hardwareMaterials).forEach((m) => m.dispose());
       Object.values(resources.staticMaterials).forEach((m) => m.dispose());
 
-      // Dispose cloned geometries on display meshes
       modelRoot.traverse((obj) => {
         if (
           obj instanceof THREE.Mesh &&
@@ -388,7 +391,7 @@ export function KraftMachineModel({
     };
   }, [resources, modelRoot]);
 
-  // Cache references to animated scene nodes and their rest positions
+  // Cache animated scene nodes and rest positions
   const nodeMapRef = useRef<Map<string, { obj: THREE.Object3D; basePos: THREE.Vector3 }>>(
     new Map(),
   );
@@ -410,9 +413,11 @@ export function KraftMachineModel({
     liquidRef.current = modelRoot.getObjectByName('espresso_liquid') ?? null;
     paddleArmRef.current = modelRoot.getObjectByName('grouphead_paddle') ?? null;
     paddleTipRef.current = modelRoot.getObjectByName('grouphead_paddle_tip') ?? null;
-  }, [modelRoot]);
+    gl.shadowMap.needsUpdate = true;
+    invalidate();
+  }, [modelRoot, gl, invalidate]);
 
-  // Apply configured PBR materials cleanly whenever user switches options
+  // Apply configured PBR materials cleanly + demand redraw
   useEffect(() => {
     const bodyMat = resources.bodyMaterials[config.body];
     const sideMat = resources.sideMaterials[config.sidePanel];
@@ -463,25 +468,44 @@ export function KraftMachineModel({
     assign('gauge_face', stat.gaugeFace);
     assign('oled_screen', stat.oledScreen);
     assign('engraving_surface', stat.engravingSurface);
-  }, [config.body, config.sidePanel, config.hardware, modelRoot, resources]);
 
-  // Real-time laser engraving redraw
+    if (isVisibleRef.current) {
+      invalidate();
+    }
+  }, [config.body, config.sidePanel, config.hardware, modelRoot, resources, invalidate]);
+
+  // Real-time laser engraving redraw + demand invalidate
   useEffect(() => {
     resources.engraving.draw(config.engraving, config.hardware);
-  }, [config.engraving, config.hardware, resources]);
+    if (isVisibleRef.current) {
+      invalidate();
+    }
+  }, [config.engraving, config.hardware, resources, invalidate]);
 
-  // Animation state refs (never trigger React re-renders inside useFrame!)
+  // Animation refs (zero per-frame React renders, zero idle GPU ticks)
   const explodeProgressRef = useRef(0);
+  const explodeSettledRef = useRef(true);
   const brewSimTimeRef = useRef(0);
   const brewDoneFiredRef = useRef(false);
   const lastHudSyncRef = useRef(0);
   const paddleShiftRef = useRef(0);
+  const paddleSettledRef = useRef(true);
 
-  // Reset brew simulation clock when brew toggles on/off
+  // Wake demand loop whenever Exploded View toggles
   useEffect(() => {
+    explodeSettledRef.current = false;
+    if (isVisibleRef.current) {
+      invalidate();
+    }
+  }, [isExploded, invalidate]);
+
+  // Wake demand loop & reset brew telemetry when Test Brew toggles
+  useEffect(() => {
+    paddleSettledRef.current = false;
     if (isBrewing) {
       brewSimTimeRef.current = 0;
       brewDoneFiredRef.current = false;
+      lastHudSyncRef.current = 0;
     } else {
       brewSimTimeRef.current = 0;
       brewDoneFiredRef.current = false;
@@ -494,71 +518,90 @@ export function KraftMachineModel({
       resources.gauge.draw(0);
       resources.oled.draw(idleTelemetry);
       onTelemetryUpdate(idleTelemetry);
+      if (liquidRef.current) {
+        liquidRef.current.position.y = 0;
+      }
+      if (streamLeftRef.current && streamRightRef.current) {
+        streamLeftRef.current.visible = false;
+        streamRightRef.current.visible = false;
+      }
     }
-  }, [isBrewing, resources, onTelemetryUpdate]);
+    if (isVisibleRef.current) {
+      invalidate();
+    }
+  }, [isBrewing, resources, onTelemetryUpdate, invalidate]);
 
   useFrame((state, rawDelta) => {
-    const delta = Math.min(rawDelta, 0.05);
+    if (!isVisible) return;
 
-    // 1. Exploded view smooth damping
+    const delta = Math.min(rawDelta, 0.05);
+    let needsNextFrame = false;
+
+    // 1. Exploded view smooth damping — stops touching .position & stops invalidating once settled
     const targetExplode = isExploded ? 1 : 0;
-    if (reducedMotion) {
-      explodeProgressRef.current = targetExplode;
-    } else {
-      explodeProgressRef.current = THREE.MathUtils.damp(
-        explodeProgressRef.current,
-        targetExplode,
-        6.2,
-        delta,
-      );
+    const explodeDiff = Math.abs(explodeProgressRef.current - targetExplode);
+    if (explodeDiff > 0.001 || !explodeSettledRef.current) {
+      if (reducedMotion || explodeDiff <= 0.001) {
+        explodeProgressRef.current = targetExplode;
+        explodeSettledRef.current = true;
+      } else {
+        explodeProgressRef.current = THREE.MathUtils.damp(
+          explodeProgressRef.current,
+          targetExplode,
+          6.2,
+          delta,
+        );
+        if (Math.abs(explodeProgressRef.current - targetExplode) <= 0.001) {
+          explodeProgressRef.current = targetExplode;
+          explodeSettledRef.current = true;
+        } else {
+          explodeSettledRef.current = false;
+          needsNextFrame = true;
+        }
+      }
+
+      const e = explodeProgressRef.current;
+      nodeMapRef.current.forEach(({ obj, basePos }, name) => {
+        const off = EXPLODE_OFFSETS[name];
+        if (!off) return;
+        obj.position.set(
+          basePos.x + off[0] * e,
+          basePos.y + off[1] * e,
+          basePos.z + off[2] * e,
+        );
+      });
+      state.gl.shadowMap.needsUpdate = true;
     }
 
-    const e = explodeProgressRef.current;
-    nodeMapRef.current.forEach(({ obj, basePos }, name) => {
-      const off = EXPLODE_OFFSETS[name];
-      if (!off) return;
-      obj.position.set(
-        basePos.x + off[0] * e,
-        basePos.y + off[1] * e,
-        basePos.z + off[2] * e,
-      );
-    });
-
-    // 2. Brew test simulation (00:00 -> 00:28 shot timer at 2x pleasant demo pace = 14s)
-    let pressure = 0;
-    let tempC = 93.2;
-    let elapsedShotSec = 0;
+    // 2. Brew test simulation (runs ONLY while isBrewing === true)
     let phase: LiveTelemetry['phase'] = 'idle';
-    let streamIntensity = 0;
-    let liquidFill = 0;
-
     if (isBrewing) {
+      needsNextFrame = true;
       brewSimTimeRef.current += delta * 2.0; // 28 shot-seconds in 14 real seconds
       const t = Math.min(brewSimTimeRef.current, 28);
-      elapsedShotSec = t;
+
+      let pressure = 0;
+      let tempC = 93.2;
+      let streamIntensity = 0;
 
       if (t < 3.5) {
-        // Gentle pre-infusion 0 -> 2.8 bar
         phase = 'preinfusion';
         const p = t / 3.5;
         pressure = 2.8 * (1 - Math.pow(1 - p, 2));
         tempC = 93.2;
         streamIntensity = Math.max(0, (t - 2.2) / 1.3) * 0.35;
       } else if (t < 6.0) {
-        // Ramp to 9.0 bar
         phase = 'extraction';
         const p = (t - 3.5) / 2.5;
         pressure = 2.8 + (9.0 - 2.8) * (1 - Math.pow(1 - p, 3));
         tempC = 93.2 - 0.04 * p;
         streamIntensity = 0.35 + 0.65 * p;
       } else if (t < 27.2) {
-        // Steady 9.0 bar PID extraction
         phase = 'extraction';
         pressure = 9.0 + Math.sin(t * 2.4) * 0.04;
         tempC = 93.2 + Math.sin(t * 1.1) * 0.05;
         streamIntensity = 1.0;
       } else {
-        // Pressure release
         phase = 'done';
         const p = Math.min(1, (t - 27.2) / 0.8);
         pressure = 9.0 * (1 - p);
@@ -570,13 +613,16 @@ export function KraftMachineModel({
         }
       }
 
-      liquidFill = Math.max(0, Math.min(1, (t - 2.6) / 24.4));
+      const liquidFill = Math.max(0, Math.min(1, (t - 2.6) / 24.4));
+      if (liquidRef.current) {
+        liquidRef.current.position.y = liquidFill * 0.011;
+      }
 
       resources.gauge.draw(pressure);
       resources.oled.draw({
         pressureBar: pressure,
         tempC,
-        elapsedSec: elapsedShotSec,
+        elapsedSec: t,
         phase,
       });
 
@@ -586,39 +632,59 @@ export function KraftMachineModel({
         onTelemetryUpdate({
           pressureBar: pressure,
           tempC,
-          elapsedSec: elapsedShotSec,
+          elapsedSec: t,
           phase,
         });
       }
-    }
 
-    // Subtle horizontal brew paddle slide during extraction
-    const targetPaddle = isBrewing && phase !== 'done' ? -0.012 : 0;
-    paddleShiftRef.current = THREE.MathUtils.damp(paddleShiftRef.current, targetPaddle, 9, delta);
-    if (paddleArmRef.current) {
-      paddleArmRef.current.position.x = paddleShiftRef.current;
-    }
-    if (paddleTipRef.current) {
-      paddleTipRef.current.position.x = paddleShiftRef.current;
-    }
+      const showStreams = streamIntensity > 0.02 && explodeProgressRef.current < 0.15;
+      const pulse = 0.92 + Math.sin(state.clock.elapsedTime * 18) * 0.08;
+      const radiusScale = Math.max(0.01, streamIntensity * pulse);
 
-    // Rise espresso crema smoothly inside the ceramic cup
-    if (liquidRef.current) {
-      liquidRef.current.position.y = liquidFill * 0.011;
-    }
-
-    // Twin delicate espresso streams pouring from dual spouts into the cup (only when assembled)
-    const showStreams = isBrewing && streamIntensity > 0.02 && e < 0.15;
-    const pulse = 0.92 + Math.sin(state.clock.elapsedTime * 18) * 0.08;
-    const radiusScale = Math.max(0.01, streamIntensity * pulse);
-
-    if (streamLeftRef.current && streamRightRef.current) {
-      streamLeftRef.current.visible = showStreams;
-      streamRightRef.current.visible = showStreams;
-      if (showStreams) {
-        streamLeftRef.current.scale.set(radiusScale, 1, radiusScale);
-        streamRightRef.current.scale.set(radiusScale, 1, radiusScale);
+      if (streamLeftRef.current && streamRightRef.current) {
+        streamLeftRef.current.visible = showStreams;
+        streamRightRef.current.visible = showStreams;
+        if (showStreams) {
+          streamLeftRef.current.scale.set(radiusScale, 1, radiusScale);
+          streamRightRef.current.scale.set(radiusScale, 1, radiusScale);
+        }
       }
+    }
+
+    // 3. Horizontal brew paddle slide — only runs until settled
+    const targetPaddle = isBrewing && phase !== 'done' ? -0.012 : 0;
+    const paddleDiff = Math.abs(paddleShiftRef.current - targetPaddle);
+    if (paddleDiff > 0.0002 || !paddleSettledRef.current) {
+      if (reducedMotion || paddleDiff <= 0.0002) {
+        paddleShiftRef.current = targetPaddle;
+        paddleSettledRef.current = true;
+      } else {
+        paddleShiftRef.current = THREE.MathUtils.damp(
+          paddleShiftRef.current,
+          targetPaddle,
+          9,
+          delta,
+        );
+        if (Math.abs(paddleShiftRef.current - targetPaddle) <= 0.0002) {
+          paddleShiftRef.current = targetPaddle;
+          paddleSettledRef.current = true;
+        } else {
+          paddleSettledRef.current = false;
+          needsNextFrame = true;
+        }
+      }
+
+      if (paddleArmRef.current) {
+        paddleArmRef.current.position.x = paddleShiftRef.current;
+      }
+      if (paddleTipRef.current) {
+        paddleTipRef.current.position.x = paddleShiftRef.current;
+      }
+    }
+
+    // Request next frame ONLY when an animation is actively running
+    if (needsNextFrame) {
+      state.invalidate();
     }
   });
 
@@ -626,7 +692,7 @@ export function KraftMachineModel({
     <group>
       <primitive object={modelRoot} />
 
-      {/* Twin visual espresso streams aligned exactly under portafilter spouts (±0.015, y=0.086..0.126, z=0.112) */}
+      {/* Twin visual espresso streams aligned under portafilter spouts (±0.015, y=0.086..0.126, z=0.112) */}
       <mesh
         ref={streamLeftRef}
         visible={false}
