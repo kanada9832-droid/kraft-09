@@ -1,0 +1,137 @@
+{
+  "brand": {
+    "name": "KRAFT 09",
+    "tagline": "Двухбойлерная эспрессо-машина ручной сборки",
+    "sku": "KRF-09-DB-2026",
+    "canonicalUrl": "https://kanada9832-droid.github.io/kraft-09/",
+    "currency": "RUB"
+  },
+  "pricing": {
+    "basePriceRub": 289000,
+    "baseWeightKg": 18.8,
+    "baseLeadDays": 18,
+    "engravingPriceRub": 0
+  },
+  "options": {
+    "body": [
+      {
+        "id": "brushed_alu",
+        "label": "Шлифованный алюминий",
+        "shortLabel": "Алюминий",
+        "spec": "Анодированный сплав 6061-T6, направленный сатин",
+        "swatch": "#C9C7C1",
+        "priceDelta": 0,
+        "weightDelta": 0,
+        "leadDaysDelta": 0
+      },
+      {
+        "id": "matte_graphite",
+        "label": "Матовый графит",
+        "shortLabel": "Графит",
+        "spec": "Порошковая микроструктура RAL 7021, 90 мкм",
+        "swatch": "#2A2B2E",
+        "priceDelta": 14000,
+        "weightDelta": 0.2,
+        "leadDaysDelta": 2
+      },
+      {
+        "id": "ceramic_ivory",
+        "label": "Керамика айвори",
+        "shortLabel": "Айвори",
+        "spec": "Термостойкое керамическое покрытие Cerakote",
+        "swatch": "#EAE4D8",
+        "priceDelta": 18000,
+        "weightDelta": 0.3,
+        "leadDaysDelta": 3
+      }
+    ],
+    "sidePanels": [
+      {
+        "id": "american_walnut",
+        "label": "Американский орех",
+        "shortLabel": "Орех",
+        "spec": "Массив 13 мм, пропитка тунговым маслом",
+        "swatch": "#5C3A24",
+        "priceDelta": 0,
+        "weightDelta": 0.6,
+        "leadDaysDelta": 0
+      },
+      {
+        "id": "forged_carbon",
+        "label": "Кованый карбон",
+        "shortLabel": "Карбон",
+        "spec": "Автоклавный композит, матовый защитный лак",
+        "swatch": "#232528",
+        "priceDelta": 24000,
+        "weightDelta": -0.4,
+        "leadDaysDelta": 4
+      },
+      {
+        "id": "thermo_ash",
+        "label": "Термоясень",
+        "shortLabel": "Термоясень",
+        "spec": "Термомодификация 210 °C, стабильная геометрия",
+        "swatch": "#7A583B",
+        "priceDelta": 9000,
+        "weightDelta": 0.5,
+        "leadDaysDelta": 2
+      }
+    ],
+    "hardware": [
+      {
+        "id": "matte_brass",
+        "label": "Матовая латунь",
+        "shortLabel": "Латунь",
+        "spec": "Точёная латунь CW510L, пескоструйная патина",
+        "swatch": "#B89B5E",
+        "priceDelta": 12000,
+        "weightDelta": 0.4,
+        "leadDaysDelta": 2
+      },
+      {
+        "id": "stainless_steel",
+        "label": "Нержавеющая сталь",
+        "shortLabel": "Сталь AISI 316",
+        "spec": "Пищевая сталь AISI 316, ручная сатинировка",
+        "swatch": "#C8CCCF",
+        "priceDelta": 0,
+        "weightDelta": 0,
+        "leadDaysDelta": 0
+      },
+      {
+        "id": "black_titanium",
+        "label": "Чёрный титан",
+        "shortLabel": "Чёрный титан",
+        "spec": "Вакуумное PVD-напыление DLC, 2400 HV",
+        "swatch": "#1F2024",
+        "priceDelta": 19000,
+        "weightDelta": 0.1,
+        "leadDaysDelta": 4
+      }
+    ]
+  },
+  "contacts": {
+    "telegramHandle": "@kraft09_atelier",
+    "telegramUrl": "https://t.me/kraft09_atelier",
+    "whatsappDisplay": "+7 (495) 842-09-09",
+    "whatsappUrl": "https://wa.me/74958420909",
+    "phoneDisplay": "+7 (495) 842-09-09",
+    "phoneHref": "tel:+74958420909",
+    "email": "orders@kraft09-espresso.ru",
+    "city": "Москва, дизайн-завод «Кристалл», цех 4Б"
+  },
+  "legal": {
+    "companyName": "ООО «Крафт Инжиниринг» (демо-реквизиты)",
+    "inn": "7709482150",
+    "ogrn": "1247700394812",
+    "kpp": "770901001",
+    "address": "111033, г. Москва, ул. Самокатная, д. 4, стр. 9, цех 4Б",
+    "privacyEmail": "privacy@kraft09-espresso.ru",
+    "policyUpdated": "16.12.2026"
+  },
+  "integrations": {
+    "webhookUrl": "",
+    "telegramProxyUrl": "",
+    "yandexMetrikaId": ""
+  }
+}
